@@ -27,6 +27,11 @@ export class VoteReceiptService {
     const cryptographicProof = await this.generateCryptographicProof(receiptData);
     const verificationCode = await this.generateVerificationCode(receiptData);
 
+    const merkleProof = await this.generateMerkleProof(transaction);
+    
+    const blockchainConfirmed = transaction.blockIndex !== undefined && transaction.status === 'confirmed';
+    const isVerified = blockchainConfirmed && merkleProof.length > 0;
+    
     const receipt: VoteReceipt = {
       id: receiptId,
       voteId: vote.id,
@@ -38,8 +43,8 @@ export class VoteReceiptService {
       cryptographicProof,
       verificationCode,
       qrCodeData: this.generateQRCodeData(receiptData, cryptographicProof),
-      isVerified: true,
-      merkleProof: await this.generateMerkleProof(transaction)
+      isVerified,
+      merkleProof
     };
 
     await this.storeReceipt(receipt);
@@ -48,8 +53,7 @@ export class VoteReceiptService {
 
   private static async generateCryptographicProof(data: any): Promise<string> {
     const dataString = JSON.stringify(data);
-    const hash = await CryptoService.generateHash(dataString);
-    const signature = await CryptoService.encryptData(hash);
+    const signature = await CryptoService.generateHash(dataString + 'VOTE_RECEIPT_SIGNATURE');
     return signature;
   }
 
@@ -122,6 +126,8 @@ export class VoteReceiptService {
     valid: boolean;
     receipt?: VoteReceipt;
     blockchainConfirmed: boolean;
+    signatureValid: boolean;
+    merkleValid: boolean;
     message: string;
   }> {
     const receipt = await this.getReceipt(receiptId);
@@ -130,6 +136,8 @@ export class VoteReceiptService {
       return {
         valid: false,
         blockchainConfirmed: false,
+        signatureValid: false,
+        merkleValid: false,
         message: 'Receipt not found'
       };
     }
@@ -145,20 +153,66 @@ export class VoteReceiptService {
     };
 
     const expectedProof = await this.generateCryptographicProof(dataToVerify);
-    const proofValid = receipt.cryptographicProof === expectedProof;
+    const signatureValid = receipt.cryptographicProof === expectedProof;
 
     const blockchainConfirmed = await this.verifyOnBlockchain(receipt);
 
+    const merkleValid = await this.validateMerkleProof(receipt);
+
+    const isValid = signatureValid && blockchainConfirmed && merkleValid;
+
     return {
-      valid: proofValid && blockchainConfirmed,
+      valid: isValid,
       receipt,
       blockchainConfirmed,
-      message: proofValid && blockchainConfirmed 
-        ? 'Receipt is valid and confirmed on blockchain'
-        : proofValid 
-          ? 'Receipt is valid but not yet confirmed on blockchain'
-          : 'Receipt validation failed'
+      signatureValid,
+      merkleValid,
+      message: isValid
+        ? 'Receipt is valid and confirmed on blockchain with verified signature and Merkle proof'
+        : !signatureValid 
+          ? 'Receipt signature verification failed - possible tampering detected'
+          : !blockchainConfirmed 
+            ? 'Receipt not yet confirmed on blockchain'
+            : !merkleValid
+              ? 'Receipt Merkle proof validation failed - transaction may not exist in block'
+              : 'Receipt validation failed'
     };
+  }
+
+  private static async validateMerkleProof(receipt: VoteReceipt): Promise<boolean> {
+    if (!receipt.merkleProof || receipt.merkleProof.length === 0) {
+      return false;
+    }
+
+    if (receipt.blockIndex === undefined) {
+      return false;
+    }
+
+    try {
+      const blockchain = await EnhancedBlockchainService.getBlockchain();
+      const block = blockchain[receipt.blockIndex];
+      
+      if (!block || !block.transactions || !block.merkleRoot) {
+        return false;
+      }
+
+      const transaction = block.transactions.find(tx => tx.id === receipt.transactionId);
+      if (!transaction) {
+        return false;
+      }
+
+      let currentHash = await CryptoService.generateHash(JSON.stringify(transaction));
+
+      for (const siblingHash of receipt.merkleProof) {
+        const combined = currentHash + siblingHash;
+        currentHash = await CryptoService.generateHash(combined);
+      }
+
+      return currentHash === block.merkleRoot;
+    } catch (error) {
+      console.error('Error validating Merkle proof:', error);
+      return false;
+    }
   }
 
   private static async verifyOnBlockchain(receipt: VoteReceipt): Promise<boolean> {

@@ -10,6 +10,8 @@ import { BiometricSecurityService } from './services/biometricSecurityService';
 import { NINValidationService } from './services/ninValidationService';
 import { AuditSecurityService } from './services/auditSecurityService';
 import { ConfigService } from './services/configService';
+import { BlockchainLogService } from './services/blockchainLogService';
+import { OfflineVotingService } from './services/offlineVotingService';
 import { LandingPage } from './components/LandingPage';
 
 // Components
@@ -64,6 +66,10 @@ function App() {
       await TransactionManager.initialize();
       await SmartContractService.initialize();
       await BlockchainMonitoringService.initialize();
+      
+      // Initialize blockchain logging and offline voting
+      await BlockchainLogService.initialize();
+      await OfflineVotingService.initialize();
       
       // Initialize biometric service
       await BiometricSecurityService.initializeModel();

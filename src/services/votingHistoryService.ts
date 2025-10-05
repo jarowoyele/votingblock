@@ -1,4 +1,4 @@
-import { Vote, BlockchainTransaction, VoteReceipt } from '../types';
+import { BlockchainTransaction, VoteReceipt } from '../types';
 import { EnhancedBlockchainService } from './enhancedBlockchainService';
 import { VoteReceiptService } from './voteReceiptService';
 import { ElectionService } from './electionService';

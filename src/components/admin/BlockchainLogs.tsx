@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Activity, AlertTriangle, Info, XCircle, Filter, Download, Search } from 'lucide-react';
+import { Activity, AlertTriangle, Info, XCircle, Download, Search } from 'lucide-react';
 import { BlockchainLogService, BlockchainLog } from '../../services/blockchainLogService';
 
 export function BlockchainLogs() {

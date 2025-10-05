@@ -1,6 +1,5 @@
 import { Vote } from '../types';
 import { StorageService } from './storageService';
-import { CryptoService } from './cryptoService';
 import { TransactionManager } from './transactionManager';
 import { EnhancedBlockchainService } from './enhancedBlockchainService';
 import { VoteReceiptService } from './voteReceiptService';
