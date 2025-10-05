@@ -47,6 +47,21 @@ export interface Vote {
   syncStatus: 'pending' | 'synced' | 'failed';
 }
 
+export interface VoteReceipt {
+  id: string;
+  voteId: string;
+  electionId: string;
+  voterId: string;
+  transactionId: string;
+  timestamp: Date;
+  blockIndex?: number;
+  cryptographicProof: string;
+  verificationCode: string;
+  qrCodeData: string;
+  isVerified: boolean;
+  merkleProof: string[];
+}
+
 export interface Voter {
   id: string;
   nin: string; // National Identification Number (required)
