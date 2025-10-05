@@ -224,4 +224,161 @@ export class TransactionManager {
     const expectedSignature = await this.signTransaction(transaction);
     return transaction.signature === expectedSignature;
   }
+
+  static async getTransactionStatus(transactionId: string): Promise<{
+    transaction: BlockchainTransaction | null;
+    status: 'pending' | 'confirmed' | 'failed' | 'not_found';
+    blockIndex?: number;
+    confirmations?: number;
+    estimatedConfirmationTime?: number;
+    message: string;
+  }> {
+    const pool = await this.getTransactionPool();
+    const transaction = pool.find(tx => tx.id === transactionId);
+
+    if (!transaction) {
+      return {
+        transaction: null,
+        status: 'not_found',
+        message: 'Transaction not found'
+      };
+    }
+
+    if (transaction.status === 'confirmed') {
+      const confirmations = transaction.blockIndex !== undefined 
+        ? await this.getConfirmationCount(transaction.blockIndex)
+        : 0;
+
+      return {
+        transaction,
+        status: 'confirmed',
+        blockIndex: transaction.blockIndex,
+        confirmations,
+        message: `Transaction confirmed in block ${transaction.blockIndex} with ${confirmations} confirmations`
+      };
+    }
+
+    if (transaction.status === 'failed') {
+      return {
+        transaction,
+        status: 'failed',
+        message: 'Transaction failed during processing'
+      };
+    }
+
+    const estimatedTime = await this.estimateConfirmationTime(transaction);
+
+    return {
+      transaction,
+      status: 'pending',
+      estimatedConfirmationTime: estimatedTime,
+      message: `Transaction pending, estimated confirmation in ${Math.round(estimatedTime / 1000)}s`
+    };
+  }
+
+  private static async getConfirmationCount(blockIndex: number): Promise<number> {
+    const EnhancedBlockchainService = (await import('./enhancedBlockchainService')).EnhancedBlockchainService;
+    const blockchain = await EnhancedBlockchainService.getBlockchain();
+    return blockchain.length - blockIndex;
+  }
+
+  private static async estimateConfirmationTime(transaction: BlockchainTransaction): Promise<number> {
+    const pool = await this.getTransactionPool();
+    const pendingBefore = pool.filter(tx => 
+      tx.status === 'pending' && 
+      tx.timestamp < transaction.timestamp
+    ).length;
+
+    const avgBlockTime = 3000;
+    const transactionsPerBlock = this.BATCH_SIZE;
+    const blocksUntilConfirmation = Math.ceil(pendingBefore / transactionsPerBlock) + 1;
+
+    return blocksUntilConfirmation * avgBlockTime;
+  }
+
+  static async getTransactionsByVoter(voterId: string): Promise<BlockchainTransaction[]> {
+    const pool = await this.getTransactionPool();
+    return pool.filter(tx => 
+      tx.from === voterId || 
+      (tx.data && tx.data.voterId === voterId)
+    );
+  }
+
+  static async getVoteTransactionsByVoter(voterId: string): Promise<BlockchainTransaction[]> {
+    const pool = await this.getTransactionPool();
+    return pool.filter(tx => 
+      tx.type === 'vote' && 
+      (tx.from === voterId || tx.data?.voterId === voterId)
+    );
+  }
+
+  static async watchTransaction(
+    transactionId: string,
+    onUpdate: (status: any) => void,
+    pollInterval: number = 2000
+  ): Promise<() => void> {
+    const intervalId = setInterval(async () => {
+      const status = await this.getTransactionStatus(transactionId);
+      onUpdate(status);
+
+      if (status.status === 'confirmed' || status.status === 'failed' || status.status === 'not_found') {
+        clearInterval(intervalId);
+      }
+    }, pollInterval);
+
+    return () => clearInterval(intervalId);
+  }
+
+  static async getRecentTransactions(limit: number = 10): Promise<BlockchainTransaction[]> {
+    const pool = await this.getTransactionPool();
+    return pool
+      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
+      .slice(0, limit);
+  }
+
+  static async getTransactionsByElection(electionId: string): Promise<BlockchainTransaction[]> {
+    const pool = await this.getTransactionPool();
+    return pool.filter(tx => 
+      tx.data && 
+      (tx.data.electionId === electionId || tx.data.election?.id === electionId)
+    );
+  }
+
+  static async getTransactionTimeline(transactionId: string): Promise<{
+    created: Date;
+    pending: Date;
+    confirmed?: Date;
+    failed?: Date;
+    blockIndex?: number;
+    totalTime?: number;
+  } | null> {
+    const transaction = await this.getTransactionById(transactionId);
+    
+    if (!transaction) {
+      return null;
+    }
+
+    const timeline: any = {
+      created: transaction.timestamp,
+      pending: transaction.timestamp,
+      blockIndex: transaction.blockIndex
+    };
+
+    if (transaction.status === 'confirmed' && transaction.blockIndex !== undefined) {
+      const EnhancedBlockchainService = (await import('./enhancedBlockchainService')).EnhancedBlockchainService;
+      const blockchain = await EnhancedBlockchainService.getBlockchain();
+      const block = blockchain[transaction.blockIndex];
+      
+      if (block) {
+        timeline.confirmed = block.timestamp;
+        timeline.totalTime = new Date(block.timestamp).getTime() - transaction.timestamp.getTime();
+      }
+    }
+
+    if (transaction.status === 'failed') {
+      timeline.failed = new Date();
+    }
+
+    return timeline;
+  }
 }
